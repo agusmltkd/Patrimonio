@@ -354,42 +354,22 @@ function makeSnapshot(s, date) {
   for (const a of s.accounts) { balances[a.id] = a.balance; for (const [k, v] of Object.entries(accSplit(a))) byBucket[k] = (byBucket[k]||0) + v; total += a.balance; }
   return {date, balances, byBucket, total};
 }
+// Estado de partida para quien abre la app por primera vez: vacío. No poner aquí datos personales: este archivo es público.
 function defaults() {
   const s = {
     version: 2,
-    accounts: [
-      {id:uid(), name:'Fondo S&P 500', entity:'MyInvestor', type:'indexado', bucket:'largo', balance:5320, rate:7, invested:null, isin:'IE00BYX5MX67', units:null},
-      {id:uid(), name:'Fondo monetario EUR', entity:'MyInvestor', type:'monetario', bucket:'casa', balance:1628, rate:2, invested:null, isin:'LU0128495834', units:null},
-      {id:uid(), name:'Cuenta remunerada', entity:'Trade Republic', type:'remunerada', bucket:'casa', balance:6017, rate:2.5, invested:null},
-      {id:uid(), name:'Cuenta corriente', entity:'BBVA', type:'corriente', bucket:'operativo', balance:5100, rate:0, invested:null}
-    ],
-    plan: {salary:1790, extraPays:2, expenses:350, spMonthly:400, emergencyTarget:4000, operatingTarget:1000, moveIdle:true, includeSide:false, horizon:10, spYears:10, payday:28},
-    house: {price:180000, downPct:20, young:true, itpYoung:3.5, itpGeneral:7, otherCosts:3000, furnish:3000, mortgageRate:3, years:30},
-    ui: {name:'Agustín', welcomeDone:false},
+    accounts: [],
+    plan: {salary:0, extraPays:2, expenses:0, spMonthly:0, emergencyTarget:3000, operatingTarget:1000, moveIdle:true, includeSide:false, horizon:10, spYears:10, payday:28},
+    house: {price:0, downPct:20, young:false, itpYoung:3.5, itpGeneral:7, otherCosts:0, furnish:0, mortgageRate:3, years:30},
+    ui: {name:'', welcomeDone:false},
     tax: {retains:{}, interest:{}},
     ach: {},
     tx: [], catRules: {},
     snapshots: [],
-    projects: [
-      'Software para casetas y hermandades',
-      'Casa de Zufre como alojamiento rural',
-      'Telemetría y vídeo en tandas de circuito',
-      'Domótica para particulares',
-      'Plaza de garaje o trastero en alquiler',
-      'Contenido técnico en español',
-      'Subida de sueldo / cambio de empresa'
-    ].map(name => ({id:uid(), name, status:'idea', notes:''})),
+    projects: [],
     income: [],
-    checklist: [
-      'Dejar en el BBVA solo lo de los recibos y mover el resto',
-      'Decidir para qué es cada cuenta (día a día, emergencias, casa, inversión)',
-      'Pedir simulación de hipoteca con aval ICO en 2–3 bancos',
-      'Hablar en casa lo de la casa de Zufre',
-      'Probar una tanda en Monteblanco'
-    ].map(text => ({id:uid(), text, done:false}))
+    checklist: []
   };
-  s.accounts.forEach(x => { x.lots = []; x.sales = []; });
-  s.snapshots.push(makeSnapshot(s, todayISO()));
   return s;
 }
 function normalize(s) {
@@ -566,8 +546,8 @@ function simulate(over) {
   }
   return {rows, eta, need, moved, side};
 }
-const etaShort = eta => eta === null ? '+30 años' : eta === 0 ? 'Ya' : addMonths(eta).toLocaleDateString('es-ES', {month:'short', year:'numeric'}).replace('.', '');
-const etaLong = eta => eta === null ? 'Más de 30 años con este ritmo' : eta === 0 ? 'Ya tienes lo necesario' : `${monthLabel(addMonths(eta))} · en ${durText(eta)}`;
+const etaShort = eta => houseNeed().total <= 0 ? '—' : eta === null ? '+30 años' : eta === 0 ? 'Ya' : addMonths(eta).toLocaleDateString('es-ES', {month:'short', year:'numeric'}).replace('.', '');
+const etaLong = eta => houseNeed().total <= 0 ? 'Pon el precio de la casa para calcularlo' : eta === null ? 'Más de 30 años con este ritmo' : eta === 0 ? 'Ya tienes lo necesario' : `${monthLabel(addMonths(eta))} · en ${durText(eta)}`;
 
 /* ---------- gráfico SVG ---------- */
 function lineChart({labels, series, hline, height = 210, nowIndex, zero = true}) {
@@ -1088,13 +1068,26 @@ function greeting() {
 }
 function heroMessage(b, sim) {
   const need = sim.need, falta = Math.max(0, need.total - b.casa);
+  if (need.total <= 0) return 'Pon en la pestaña Casa el precio de la vivienda que buscas y verás cuándo podrías comprarla.';
   if (sim.eta === 0 || falta === 0) return 'Ya tienes ahorrado todo lo que necesitas para la casa. 🎉';
   if (sim.eta === null) return `Te faltan ${eur(falta)} para la casa y, con este ritmo, no llegarías en 30 años. Revisa el plan.`;
   const when = addMonths(sim.eta).toLocaleDateString('es-ES', {month:'long', year:'numeric'});
   return `Te faltan ${eur(falta)} para la casa. A este ritmo, la tendrías en ${when}.`;
 }
 
+function viewInicio() {
+  return `
+  <section class="card welcome">
+    <h2><span class="em">👋</span>Empieza por aquí</h2>
+    <p>Apunta tus cuentas y verás cuánto tienes, para qué es cada parte y cuándo podrías comprar una casa.</p>
+    ${txtField('¿Cómo te llamas?', 'w-name', S.ui.name, 'text', 'placeholder="Tu nombre" autocomplete="given-name"')}
+    <button class="btn block" data-action="start">Añadir mi primera cuenta</button>
+    <button class="btn ghost block" style="margin-top:8px" data-action="import">Tengo una copia de seguridad</button>
+    <p class="help" style="margin-top:12px">🔒 Lo que escribas se guarda solo en este dispositivo. Quien te pasó el enlace no puede verlo.</p>
+  </section>`;
+}
 function viewResumen() {
+  if (!S.accounts.length && !S.snapshots.length) return viewInicio();
   const b = sums(); const total = BK.reduce((s, k) => s + b[k], 0);
   const prev = sortedSnaps().filter(s => s.date < todayISO()).pop();
   const delta = prev ? total - prev.total : null;
@@ -1116,12 +1109,12 @@ function viewResumen() {
         {name:'Inversión', color:'var(--b-largo)', values: snaps.map(s => s.byBucket.largo || 0)}
       ]
     });
-  } else hist = `<p class="empty">📊 Aquí verás cómo crece tu dinero mes a mes. Cada vez que hagas la revisión mensual se añade un punto. El siguiente, en diciembre.</p>`;
+  } else hist = `<p class="empty">📊 Aquí verás cómo crece tu dinero mes a mes. Cada vez que hagas la revisión mensual se añade un punto.</p>`;
   const welcome = S.ui.welcomeDone ? '' : `
   <section class="card welcome">
     <h2><span class="em">👋</span>Cómo funciona</h2>
     <ol>
-      <li><b>Cuentas:</b> ya están tus 4 cuentas. Cada una va en una "hucha" según para qué es el dinero.</li>
+      <li><b>Cuentas:</b> añade las que tengas. Cada una va en una "hucha" según para qué es el dinero.</li>
       <li><b>Una vez al mes</b> pulsa "Actualizar saldos" y pon lo que tienes. Tarda un minuto.</li>
       <li><b>Casa</b> y <b>Plan</b>: juega con los números (precio, cuánto inviertes…) y mira cómo cambia la fecha de compra.</li>
     </ol>
@@ -1132,8 +1125,8 @@ function viewResumen() {
   <section class="card hero">
     <p class="hello">${greeting()} 👋</p>
     <p class="msg">${heroMessage(b, sim)}</p>
-    <div class="bar"><i style="width:${casaPct}%"></i></div>
-    <div class="foot"><span>${eur(b.casa)} de ${eur(need.total)}</span><span>${pct(casaPct, 0)}</span></div>
+    ${need.total > 0 ? `<div class="bar"><i style="width:${casaPct}%"></i></div>
+    <div class="foot"><span>${eur(b.casa)} de ${eur(need.total)}</span><span>${pct(casaPct, 0)}</span></div>` : ''}
   </section>
   ${alerts ? `<section>${alerts}</section>` : `<div class="alert info"><span class="ic">✅</span><div class="bd"><b>Todo en orden.</b> No hay nada pendiente este mes.</div></div>`}
   <section class="card">
@@ -2494,7 +2487,7 @@ function settingsForm() {
     <p class="small muted" style="margin-top:0">Los datos se guardan solo en este dispositivo (clave <code>${KEY}</code>), así que el Hub puede copiarlos junto a tus otras PWAs.</p>
     <div class="btnrow"><button class="btn" data-action="export">Exportar JSON</button><button class="btn ghost" data-action="import">Importar JSON</button></div>
     <div class="btnrow"><button class="btn ghost block" data-action="show-welcome">Ver de nuevo la guía de inicio</button></div>
-    <div class="btnrow" style="margin-top:14px"><button class="btn danger block" data-action="reset">Restablecer datos iniciales</button></div>
+    <div class="btnrow" style="margin-top:14px"><button class="btn danger block" data-action="reset">Borrar todo y empezar de cero</button></div>
     <div class="btnrow"><button class="btn ghost block" data-action="close">Cerrar</button></div>`);
   $('#s-name').addEventListener('change', e => { S.ui.name = e.target.value.trim(); commit(); });
   $('#s-theme').addEventListener('change', e => {
@@ -2560,6 +2553,7 @@ document.addEventListener('click', e => {
     case 'show-welcome': S.ui.welcomeDone = false; tab = 'resumen'; closeModal(); commit(); break;
     case 'welcome-ok': S.ui.welcomeDone = true; commit(); break;
     case 'settings': settingsForm(); break;
+    case 'start': S.ui.name = val('w-name').trim(); save(); accForm(); break;
     case 'add-acc': accForm(); break;
     case 'edit-acc': accForm(S.accounts.find(a => a.id === id)); break;
     case 'save-acc': {
@@ -2676,7 +2670,7 @@ document.addEventListener('click', e => {
     }
     case 'import': $('#importFile').click(); break;
     case 'reset':
-      if (confirm('Se borrarán todos tus datos y se cargarán los iniciales. ¿Seguro?')) { S = defaults(); closeModal(); commit(); }
+      if (confirm('Se borrarán todos tus datos y la app quedará vacía. ¿Seguro?')) { S = defaults(); closeModal(); commit(); }
       break;
   }
 });
